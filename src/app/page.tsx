@@ -28,6 +28,7 @@ interface Transaction {
 }
 
 const STORAGE_KEY = 'hutang-piutang-transactions'
+const APP_VERSION = '2.0.0' // Versi localStorage
 
 export default function Home() {
   const [transactions, setTransactions] = useState<Transaction[]>([])
@@ -46,6 +47,10 @@ export default function Home() {
     dueDate: ''
   })
 
+  // Debug: Log versi app
+  console.log('🚀 App loaded - Version:', APP_VERSION)
+  console.log('📦 Using localStorage for data persistence')
+
   // Load data from localStorage saat mount
   useEffect(() => {
     loadTransactions()
@@ -61,12 +66,14 @@ export default function Home() {
   const loadTransactions = () => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY)
+      console.log('📖 Loading from localStorage:', saved ? 'Found data' : 'No data')
       if (saved) {
         const data = JSON.parse(saved)
+        console.log('📊 Loaded transactions:', data.length, 'items')
         setTransactions(data)
       }
     } catch (error) {
-      console.error('Error loading transactions:', error)
+      console.error('❌ Error loading transactions:', error)
     } finally {
       setLoading(false)
     }
@@ -75,8 +82,9 @@ export default function Home() {
   const saveTransactions = () => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(transactions))
+      console.log('💾 Saved to localStorage:', transactions.length, 'items')
     } catch (error) {
-      console.error('Error saving transactions:', error)
+      console.error('❌ Error saving transactions:', error)
     }
   }
 
@@ -101,9 +109,12 @@ export default function Home() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
 
+    console.log('💾 Submit form:', formData)
+
     // Validasi
     if (!formData.type || !formData.personName || !formData.amount) {
-      alert('Mohon isi semua field yang wajib ditandai dengan *')
+      alert('❌ Mohon isi semua field yang wajib ditandai dengan *')
+      console.log('⚠️ Validation failed')
       return
     }
 
@@ -121,6 +132,8 @@ export default function Home() {
       updatedAt: new Date().toISOString()
     }
 
+    console.log('✅ Creating transaction:', newTransaction)
+
     setTransactions([newTransaction, ...transactions])
 
     // Reset form
@@ -135,6 +148,8 @@ export default function Home() {
       description: '',
       dueDate: ''
     })
+
+    alert('✅ Transaksi berhasil disimpan!')
   }
 
   const handleToggleStatus = (id: string) => {
@@ -628,7 +643,7 @@ export default function Home() {
       <footer className="border-t bg-background/95 backdrop-blur mt-auto">
         <div className="container mx-auto px-4 py-4 text-center text-sm text-muted-foreground">
           <p>Aplikasi Pencatatan Hutang Piutang © 2025</p>
-          <p className="text-xs mt-1">Data tersimpan di browser Anda</p>
+          <p className="text-xs mt-1">Data tersimpan di browser Anda | Versi {APP_VERSION}</p>
         </div>
       </footer>
     </div>
