@@ -36,7 +36,7 @@ interface Transaction {
 }
 
 const STORAGE_KEY = 'hutang-piutang-transactions'
-const APP_VERSION = '4.0.0' // Versi dengan search dan summary
+const APP_VERSION = '5.0.0' // Versi dengan filter periode
 
 export default function Home() {
   const [transactions, setTransactions] = useState<Transaction[]>([])
@@ -48,6 +48,9 @@ export default function Home() {
   const [isKtpModalOpen, setIsKtpModalOpen] = useState(false)
   const [selectedTransactionId, setSelectedTransactionId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const [periodFilter, setPeriodFilter] = useState<'all' | 'today' | 'month' | 'year' | 'custom'>('all')
+  const [customDateFrom, setCustomDateFrom] = useState('')
+  const [customDateTo, setCustomDateTo] = useState('')
   const [formData, setFormData] = useState({
     type: 'DEBT' as 'DEBT' | 'RECEIVABLE',
     personName: '',
@@ -241,6 +244,49 @@ export default function Home() {
     }
   }
 
+  // Filter payments based on period
+  const filterPaymentsByPeriod = (payments: Payment[]): Payment[] => {
+    if (periodFilter === 'all') return payments
+
+    const now = new Date()
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+
+    return payments.filter(payment => {
+      const paymentDate = new Date(payment.date)
+
+      switch (periodFilter) {
+        case 'today':
+          return paymentDate.toDateString() === today.toDateString()
+
+        case 'month':
+          return (
+            paymentDate.getMonth() === now.getMonth() &&
+            paymentDate.getFullYear() === now.getFullYear()
+          )
+
+        case 'year':
+          return paymentDate.getFullYear() === now.getFullYear()
+
+        case 'custom':
+          if (!customDateFrom || !customDateTo) return true
+          const fromDate = new Date(customDateFrom)
+          const toDate = new Date(customDateTo)
+          toDate.setHours(23, 59, 59, 999)
+          return paymentDate >= fromDate && paymentDate <= toDate
+
+        default:
+          return true
+      }
+    })
+  }
+
+  // Get filtered payments for calculations
+  const getFilteredPayments = (transactions: Transaction[], type: 'DEBT' | 'RECEIVABLE'): Payment[] => {
+    const filtered = transactions.filter(t => t.type === type)
+    const allPayments = filtered.flatMap(t => t.payments)
+    return filterPaymentsByPeriod(allPayments)
+  }
+
   // Filter transactions based on search
   const filteredTransactions = transactions.filter(t =>
     t.personName.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -253,25 +299,35 @@ export default function Home() {
   const pendingDebts = debts.filter(t => t.status === 'PENDING')
   const pendingReceivables = receivables.filter(t => t.status === 'PENDING')
 
-  // Calculate summaries
-  const totalMoneyIn = receivables.reduce((sum, t) => {
-    const paid = t.payments.reduce((pSum, p) => pSum + p.amount, 0)
-    return sum + paid
-  }, 0)
+  // Get filtered payments based on period
+  const filteredReceivablePayments = getFilteredPayments(receivables, 'RECEIVABLE')
+  const filteredDebtPayments = getFilteredPayments(debts, 'DEBT')
 
-  const totalMoneyOut = debts.reduce((sum, t) => {
-    const paid = t.payments.reduce((pSum, p) => pSum + p.amount, 0)
-    return sum + paid
-  }, 0)
-
-  const totalInterestIn = receivables.reduce((sum, t) => {
-    const interest = t.payments
-      .filter(p => p.type === 'INTEREST')
-      .reduce((pSum, p) => pSum + p.amount, 0)
-    return sum + interest
-  }, 0)
-
+  // Calculate summaries based on filtered payments
+  const totalMoneyIn = filteredReceivablePayments.reduce((sum, p) => sum + p.amount, 0)
+  const totalMoneyOut = filteredDebtPayments.reduce((sum, p) => sum + p.amount, 0)
+  const totalInterestIn = filteredReceivablePayments
+    .filter(p => p.type === 'INTEREST')
+    .reduce((sum, p) => sum + p.amount, 0)
   const netBalance = totalMoneyIn - totalMoneyOut
+
+  const getPeriodLabel = () => {
+    switch (periodFilter) {
+      case 'today':
+        return 'Hari Ini'
+      case 'month':
+        return 'Bulan Ini'
+      case 'year':
+        return 'Tahun Ini'
+      case 'custom':
+        if (customDateFrom && customDateTo) {
+          return `${formatDate(customDateFrom)} - ${formatDate(customDateTo)}`
+        }
+        return 'Custom Range'
+      default:
+        return 'Semua Waktu'
+    }
+  }
 
   const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat('id-ID', {
@@ -609,8 +665,51 @@ export default function Home() {
             </Dialog>
           </div>
 
+          {/* Period Filter */}
+          <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+            <Select
+              value={periodFilter}
+              onValueChange={(value: 'all' | 'today' | 'month' | 'year' | 'custom') => {
+                setPeriodFilter(value)
+                if (value !== 'custom') {
+                  setCustomDateFrom('')
+                  setCustomDateTo('')
+                }
+              }}
+            >
+              <SelectTrigger className="w-full sm:w-[180px]">
+                <SelectValue placeholder="Periode" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Semua Waktu</SelectItem>
+                <SelectItem value="today">Hari Ini</SelectItem>
+                <SelectItem value="month">Bulan Ini</SelectItem>
+                <SelectItem value="year">Tahun Ini</SelectItem>
+                <SelectItem value="custom">Custom Range</SelectItem>
+              </SelectContent>
+            </Select>
+
+            {periodFilter === 'custom' && (
+              <div className="flex gap-2 items-center">
+                <Input
+                  type="date"
+                  value={customDateFrom}
+                  onChange={(e) => setCustomDateFrom(e.target.value)}
+                  className="w-full sm:w-[140px]"
+                />
+                <span className="text-muted-foreground">-</span>
+                <Input
+                  type="date"
+                  value={customDateTo}
+                  onChange={(e) => setCustomDateTo(e.target.value)}
+                  className="w-full sm:w-[140px]"
+                />
+              </div>
+            )}
+          </div>
+
           {/* Search Bar */}
-          <div className="relative">
+          <div className="relative flex-1 sm:max-w-md">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
               type="text"
@@ -635,6 +734,12 @@ export default function Home() {
 
       <main className="flex-1 container mx-auto px-4 py-6 md:py-8">
         {/* Financial Summary Cards */}
+        <div className="mb-6">
+          <h2 className="text-xl font-semibold flex items-center gap-2">
+            <Calendar className="h-5 w-5" />
+            Ringkasan Keuangan - {getPeriodLabel()}
+          </h2>
+        </div>
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-8">
           <Card className="border-l-4 border-l-green-500">
             <CardHeader className="pb-3">
