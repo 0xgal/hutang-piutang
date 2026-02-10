@@ -10,8 +10,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { ArrowUp, ArrowDown, Plus, MoreVertical, Check, Trash2, Calendar, FileText, Phone, Image as ImageIcon, X, ZoomIn } from 'lucide-react'
+import { ArrowUp, ArrowDown, Plus, Check, Trash2, Calendar, FileText, Phone, Image as ImageIcon, X, ZoomIn, DollarSign, History } from 'lucide-react'
+
+interface Payment {
+  id: string
+  amount: number
+  type: 'PRINCIPAL' | 'INTEREST' // PRINCIPAL = pokok, INTEREST = bunga
+  description?: string
+  date: string
+}
 
 interface Transaction {
   id: string
@@ -23,20 +30,23 @@ interface Transaction {
   description?: string
   dueDate?: string
   status: 'PENDING' | 'PAID'
+  payments: Payment[] // Array pembayaran
   createdAt: string
   updatedAt: string
 }
 
 const STORAGE_KEY = 'hutang-piutang-transactions'
-const APP_VERSION = '2.0.0' // Versi localStorage
+const APP_VERSION = '3.0.0' // Versi dengan fitur pembayaran parsial
 
 export default function Home() {
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [loading, setLoading] = useState(true)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
+  const [isPaymentDialogOpen, setIsPaymentDialogOpen] = useState(false)
   const [ktpPreview, setKtpPreview] = useState<string | null>(null)
   const [selectedKtpImage, setSelectedKtpImage] = useState<string | null>(null)
   const [isKtpModalOpen, setIsKtpModalOpen] = useState(false)
+  const [selectedTransactionId, setSelectedTransactionId] = useState<string | null>(null)
   const [formData, setFormData] = useState({
     type: 'DEBT' as 'DEBT' | 'RECEIVABLE',
     personName: '',
@@ -46,17 +56,19 @@ export default function Home() {
     description: '',
     dueDate: ''
   })
+  const [paymentFormData, setPaymentFormData] = useState({
+    amount: '',
+    type: 'INTEREST' as 'PRINCIPAL' | 'INTEREST',
+    description: ''
+  })
 
-  // Debug: Log versi app
   console.log('🚀 App loaded - Version:', APP_VERSION)
-  console.log('📦 Using localStorage for data persistence')
+  console.log('💰 Partial payments feature enabled')
 
-  // Load data from localStorage saat mount
   useEffect(() => {
     loadTransactions()
   }, [])
 
-  // Save data ke localStorage setiap kali transactions berubah
   useEffect(() => {
     if (!loading) {
       saveTransactions()
@@ -69,8 +81,13 @@ export default function Home() {
       console.log('📖 Loading from localStorage:', saved ? 'Found data' : 'No data')
       if (saved) {
         const data = JSON.parse(saved)
-        console.log('📊 Loaded transactions:', data.length, 'items')
-        setTransactions(data)
+        // Migrate old data to new schema (add payments array if missing)
+        const migratedData = data.map((t: any) => ({
+          ...t,
+          payments: t.payments || []
+        }))
+        console.log('📊 Loaded transactions:', migratedData.length, 'items')
+        setTransactions(migratedData)
       }
     } catch (error) {
       console.error('❌ Error loading transactions:', error)
@@ -111,7 +128,6 @@ export default function Home() {
 
     console.log('💾 Submit form:', formData)
 
-    // Validasi
     if (!formData.type || !formData.personName || !formData.amount) {
       alert('❌ Mohon isi semua field yang wajib ditandai dengan *')
       console.log('⚠️ Validation failed')
@@ -128,6 +144,7 @@ export default function Home() {
       description: formData.description || undefined,
       dueDate: formData.dueDate || undefined,
       status: 'PENDING',
+      payments: [],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     }
@@ -136,7 +153,6 @@ export default function Home() {
 
     setTransactions([newTransaction, ...transactions])
 
-    // Reset form
     setIsDialogOpen(false)
     setKtpPreview(null)
     setFormData({
@@ -152,6 +168,46 @@ export default function Home() {
     alert('✅ Transaksi berhasil disimpan!')
   }
 
+  const handlePaymentSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+
+    if (!selectedTransactionId || !paymentFormData.amount) {
+      alert('❌ Mohon isi jumlah pembayaran')
+      return
+    }
+
+    const newPayment: Payment = {
+      id: Date.now().toString(),
+      amount: parseFloat(paymentFormData.amount),
+      type: paymentFormData.type,
+      description: paymentFormData.description || undefined,
+      date: new Date().toISOString()
+    }
+
+    setTransactions(
+      transactions.map(t => {
+        if (t.id === selectedTransactionId) {
+          const updatedPayments = [...t.payments, newPayment]
+          const totalPaid = updatedPayments.reduce((sum, p) => sum + p.amount, 0)
+          const isFullyPaid = totalPaid >= t.amount
+
+          return {
+            ...t,
+            payments: updatedPayments,
+            status: isFullyPaid ? 'PAID' : 'PENDING',
+            updatedAt: new Date().toISOString()
+          }
+        }
+        return t
+      })
+    )
+
+    setIsPaymentDialogOpen(false)
+    setSelectedTransactionId(null)
+    setPaymentFormData({ amount: '', type: 'INTEREST', description: '' })
+    alert('✅ Pembayaran berhasil dicatat!')
+  }
+
   const handleToggleStatus = (id: string) => {
     setTransactions(
       transactions.map(t =>
@@ -160,6 +216,28 @@ export default function Home() {
           : t
       )
     )
+  }
+
+  const handleDeletePayment = (transactionId: string, paymentId: string) => {
+    if (confirm('Yakin ingin menghapus pembayaran ini?')) {
+      setTransactions(
+        transactions.map(t => {
+          if (t.id === transactionId) {
+            const updatedPayments = t.payments.filter(p => p.id !== paymentId)
+            const totalPaid = updatedPayments.reduce((sum, p) => sum + p.amount, 0)
+            const isFullyPaid = totalPaid >= t.amount
+
+            return {
+              ...t,
+              payments: updatedPayments,
+              status: isFullyPaid ? 'PAID' : 'PENDING',
+              updatedAt: new Date().toISOString()
+            }
+          }
+          return t
+        })
+      )
+    }
   }
 
   const handleDelete = (id: string) => {
@@ -194,41 +272,61 @@ export default function Home() {
     })
   }
 
-  const TransactionCard = ({ transaction }: { transaction: Transaction }) => (
-    <Card className="hover:shadow-md transition-shadow">
-      <CardContent className="p-4">
-        <div className="flex flex-col gap-4">
-          {transaction.ktpImageUrl && (
-            <div
-              className="relative w-full h-40 bg-muted rounded-lg overflow-hidden cursor-pointer group"
-              onClick={() => {
-                setSelectedKtpImage(transaction.ktpImageUrl!)
-                setIsKtpModalOpen(true)
-              }}
-            >
-              <img
-                src={transaction.ktpImageUrl}
-                alt="KTP"
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                <ZoomIn className="h-8 w-8 text-white" />
+  const TransactionCard = ({ transaction }: { transaction: Transaction }) => {
+    const totalPaid = transaction.payments.reduce((sum, p) => sum + p.amount, 0)
+    const remainingAmount = transaction.amount - totalPaid
+    const isFullyPaid = remainingAmount <= 0
+
+    return (
+      <Card className="hover:shadow-md transition-shadow">
+        <CardContent className="p-4">
+          <div className="flex flex-col gap-4">
+            {transaction.ktpImageUrl && (
+              <div
+                className="relative w-full h-40 bg-muted rounded-lg overflow-hidden cursor-pointer group"
+                onClick={() => {
+                  setSelectedKtpImage(transaction.ktpImageUrl!)
+                  setIsKtpModalOpen(true)
+                }}
+              >
+                <img
+                  src={transaction.ktpImageUrl}
+                  alt="KTP"
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                  <ZoomIn className="h-8 w-8 text-white" />
+                </div>
               </div>
-            </div>
-          )}
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex-1 min-w-0">
+            )}
+            <div>
               <div className="flex items-center gap-2 mb-2 flex-wrap">
                 <h3 className="font-semibold truncate">{transaction.personName}</h3>
-                <Badge variant={transaction.status === 'PAID' ? 'default' : 'secondary'}>
-                  {transaction.status === 'PAID' ? 'Lunas' : 'Belum Lunas'}
+                <Badge variant={isFullyPaid ? 'default' : 'secondary'}>
+                  {isFullyPaid ? 'Lunas' : 'Belum Lunas'}
                 </Badge>
               </div>
-              <p className="text-2xl font-bold text-foreground mb-2">
-                {formatCurrency(transaction.amount)}
-              </p>
+              <div className="space-y-1">
+                <p className="text-2xl font-bold text-foreground">
+                  {formatCurrency(transaction.amount)}
+                </p>
+                {totalPaid > 0 && (
+                  <div className="space-y-1 text-sm">
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>📝 Sudah dibayar:</span>
+                      <span className="font-semibold text-primary">{formatCurrency(totalPaid)}</span>
+                    </div>
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>💰 Sisa hutang:</span>
+                      <span className={`font-semibold ${remainingAmount > 0 ? 'text-destructive' : 'text-green-600'}`}>
+                        {formatCurrency(Math.max(0, remainingAmount))}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
               {transaction.phoneNumber && (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
+                <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2 mt-2">
                   <Phone className="h-4 w-4" />
                   <span>{formatPhoneNumber(transaction.phoneNumber)}</span>
                 </div>
@@ -246,32 +344,83 @@ export default function Home() {
                 </div>
               )}
             </div>
-            <div className="flex flex-col gap-2">
+
+            {/* Riwayat Pembayaran */}
+            {transaction.payments.length > 0 && (
+              <div className="border-t pt-3">
+                <div className="flex items-center gap-2 mb-2 text-sm font-semibold">
+                  <History className="h-4 w-4" />
+                  <span>Riwayat Pembayaran ({transaction.payments.length})</span>
+                </div>
+                <div className="space-y-2 max-h-32 overflow-y-auto">
+                  {transaction.payments.map((payment) => (
+                    <div key={payment.id} className="flex items-center justify-between text-sm bg-muted/50 rounded p-2">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <Badge variant="outline" className="text-xs">
+                            {payment.type === 'INTEREST' ? 'Bunga' : 'Pokok'}
+                          </Badge>
+                          <span className="font-semibold">{formatCurrency(payment.amount)}</span>
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {formatDate(payment.date)}
+                          {payment.description && ` • ${payment.description}`}
+                        </div>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => handleDeletePayment(transaction.id, payment.id)}
+                        className="h-6 w-6 p-0 text-destructive hover:text-destructive"
+                      >
+                        <X className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex gap-2">
+              {!isFullyPaid && (
+                <Button
+                  size="sm"
+                  variant="default"
+                  onClick={() => {
+                    setSelectedTransactionId(transaction.id)
+                    setIsPaymentDialogOpen(true)
+                  }}
+                  className="flex-1"
+                >
+                  <DollarSign className="h-4 w-4 mr-1" />
+                  Bayar
+                </Button>
+              )}
               {transaction.status === 'PENDING' && (
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={() => handleToggleStatus(transaction.id)}
-                  className="h-8"
+                  className="flex-1"
                 >
                   <Check className="h-4 w-4 mr-1" />
-                  <span className="hidden sm:inline">Lunas</span>
+                  Lunas
                 </Button>
               )}
               <Button
                 size="sm"
                 variant="ghost"
                 onClick={() => handleDelete(transaction.id)}
-                className="h-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                className="text-destructive hover:text-destructive hover:bg-destructive/10"
               >
                 <Trash2 className="h-4 w-4" />
               </Button>
             </div>
           </div>
-        </div>
-      </CardContent>
-    </Card>
-  )
+        </CardContent>
+      </Card>
+    )
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-gradient-to-b from-background to-secondary/20">
@@ -281,7 +430,7 @@ export default function Home() {
             <div>
               <h1 className="text-2xl md:text-3xl font-bold">Catatan Hutang Piutang</h1>
               <p className="text-sm md:text-base text-muted-foreground mt-1">
-                Kelola hutang dan piutang Anda dengan mudah
+                Kelola hutang, piutang, dan pembayaran parsial
               </p>
             </div>
             <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
@@ -350,9 +499,31 @@ export default function Home() {
                         }
                         placeholder="Contoh: 81234567890"
                       />
-                      <p className="text-xs text-muted-foreground">
-                        Masukkan nomor tanpa kode negara (mis: 81234567890)
-                      </p>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="amount">Jumlah Uang (Rp) *</Label>
+                      <Input
+                        id="amount"
+                        type="number"
+                        step="1000"
+                        value={formData.amount}
+                        onChange={(e) =>
+                          setFormData({ ...formData, amount: e.target.value })
+                        }
+                        placeholder="Contoh: 1000000"
+                        required
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="dueDate">Tanggal Jatuh Tempo (Opsional)</Label>
+                      <Input
+                        id="dueDate"
+                        type="date"
+                        value={formData.dueDate}
+                        onChange={(e) =>
+                          setFormData({ ...formData, dueDate: e.target.value })
+                        }
+                      />
                     </div>
                     <div className="grid gap-2">
                       <Label htmlFor="ktpImage">Foto KTP (Opsional)</Label>
@@ -391,38 +562,10 @@ export default function Home() {
                               <span className="text-sm text-muted-foreground">
                                 Klik untuk upload foto KTP
                               </span>
-                              <span className="text-xs text-muted-foreground">
-                                JPG, PNG (Max 5MB)
-                              </span>
                             </label>
                           </div>
                         )}
                       </div>
-                    </div>
-                    <div className="grid gap-2">
-                      <Label htmlFor="amount">Jumlah Uang (Rp) *</Label>
-                      <Input
-                        id="amount"
-                        type="number"
-                        step="1000"
-                        value={formData.amount}
-                        onChange={(e) =>
-                          setFormData({ ...formData, amount: e.target.value })
-                        }
-                        placeholder="Contoh: 1000000"
-                        required
-                      />
-                    </div>
-                    <div className="grid gap-2">
-                      <Label htmlFor="dueDate">Tanggal Jatuh Tempo (Opsional)</Label>
-                      <Input
-                        id="dueDate"
-                        type="date"
-                        value={formData.dueDate}
-                        onChange={(e) =>
-                          setFormData({ ...formData, dueDate: e.target.value })
-                        }
-                      />
                     </div>
                     <div className="grid gap-2">
                       <Label htmlFor="description">Keterangan (Opsional)</Label>
@@ -448,7 +591,6 @@ export default function Home() {
       </header>
 
       <main className="flex-1 container mx-auto px-4 py-6 md:py-8">
-        {/* Summary Cards */}
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-8">
           <Card className="border-l-4 border-l-destructive">
             <CardHeader className="pb-3">
@@ -521,7 +663,6 @@ export default function Home() {
           </Card>
         </div>
 
-        {/* Transaction Lists */}
         {loading ? (
           <div className="text-center py-12">
             <p className="text-muted-foreground">Memuat data...</p>
@@ -623,6 +764,77 @@ export default function Home() {
           </Tabs>
         )}
       </main>
+
+      {/* Dialog Pembayaran */}
+      <Dialog open={isPaymentDialogOpen} onOpenChange={setIsPaymentDialogOpen}>
+        <DialogContent className="sm:max-w-[400px]">
+          <DialogHeader>
+            <DialogTitle>Catat Pembayaran</DialogTitle>
+            <DialogDescription>
+              Catat pembayaran parsial (bunga atau cicilan)
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handlePaymentSubmit}>
+            <div className="grid gap-4 py-4">
+              <div className="grid gap-2">
+                <Label htmlFor="paymentType">Jenis Pembayaran</Label>
+                <Select
+                  value={paymentFormData.type}
+                  onValueChange={(value: 'PRINCIPAL' | 'INTEREST') =>
+                    setPaymentFormData({ ...paymentFormData, type: value })
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="INTEREST">
+                      <div>
+                        <div className="font-semibold">Bunga</div>
+                        <div className="text-xs text-muted-foreground">Pembayaran bunga saja</div>
+                      </div>
+                    </SelectItem>
+                    <SelectItem value="PRINCIPAL">
+                      <div>
+                        <div className="font-semibold">Pokok</div>
+                        <div className="text-xs text-muted-foreground">Pembayaran pokok hutang</div>
+                      </div>
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="paymentAmount">Jumlah (Rp) *</Label>
+                <Input
+                  id="paymentAmount"
+                  type="number"
+                  step="1000"
+                  value={paymentFormData.amount}
+                  onChange={(e) =>
+                    setPaymentFormData({ ...paymentFormData, amount: e.target.value })
+                  }
+                  placeholder="Contoh: 200000"
+                  required
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="paymentDescription">Keterangan (Opsional)</Label>
+                <Input
+                  id="paymentDescription"
+                  value={paymentFormData.description}
+                  onChange={(e) =>
+                    setPaymentFormData({ ...paymentFormData, description: e.target.value })
+                  }
+                  placeholder="Contoh: Bunga bulan Januari"
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="submit">Simpan Pembayaran</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* KTP Image Modal */}
       <Dialog open={isKtpModalOpen} onOpenChange={setIsKtpModalOpen}>
