@@ -6,23 +6,21 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { ArrowUp, ArrowDown, Plus, Check, Trash2, Calendar, FileText, Phone, Image as ImageIcon, X, ZoomIn, DollarSign, History, Search, TrendingUp, TrendingDown, Wallet } from 'lucide-react'
+import { Plus, Check, Trash2, Calendar, FileText, Phone, Image as ImageIcon, X, ZoomIn, DollarSign, History, Search, TrendingUp, Wallet } from 'lucide-react'
 
 interface Payment {
   id: string
   amount: number
-  type: 'PRINCIPAL' | 'INTEREST' // PRINCIPAL = pokok, INTEREST = bunga
+  type: 'PRINCIPAL' | 'INTEREST'
   description?: string
   date: string
 }
 
 interface Transaction {
   id: string
-  type: 'DEBT' | 'RECEIVABLE'
   personName: string
   phoneNumber?: string
   ktpImageUrl?: string
@@ -30,13 +28,13 @@ interface Transaction {
   description?: string
   dueDate?: string
   status: 'PENDING' | 'PAID'
-  payments: Payment[] // Array pembayaran
+  payments: Payment[]
   createdAt: string
   updatedAt: string
 }
 
 const STORAGE_KEY = 'hutang-piutang-transactions'
-const APP_VERSION = '5.0.0' // Versi dengan filter periode
+const APP_VERSION = '6.0.0' // Versi piutang saja
 
 export default function Home() {
   const [transactions, setTransactions] = useState<Transaction[]>([])
@@ -52,7 +50,6 @@ export default function Home() {
   const [customDateFrom, setCustomDateFrom] = useState('')
   const [customDateTo, setCustomDateTo] = useState('')
   const [formData, setFormData] = useState({
-    type: 'DEBT' as 'DEBT' | 'RECEIVABLE',
     personName: '',
     phoneNumber: '',
     ktpImageUrl: '',
@@ -67,7 +64,7 @@ export default function Home() {
   })
 
   console.log('🚀 App loaded - Version:', APP_VERSION)
-  console.log('🔍 Search and summaries enabled')
+  console.log('💰 Piutang-only mode')
 
   useEffect(() => {
     loadTransactions()
@@ -129,14 +126,13 @@ export default function Home() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
 
-    if (!formData.type || !formData.personName || !formData.amount) {
+    if (!formData.personName || !formData.amount) {
       alert('❌ Mohon isi semua field yang wajib ditandai dengan *')
       return
     }
 
     const newTransaction: Transaction = {
       id: Date.now().toString(),
-      type: formData.type,
       personName: formData.personName,
       phoneNumber: formData.phoneNumber || undefined,
       ktpImageUrl: formData.ktpImageUrl || undefined,
@@ -154,7 +150,6 @@ export default function Home() {
     setIsDialogOpen(false)
     setKtpPreview(null)
     setFormData({
-      type: 'DEBT',
       personName: '',
       phoneNumber: '',
       ktpImageUrl: '',
@@ -244,7 +239,6 @@ export default function Home() {
     }
   }
 
-  // Filter payments based on period
   const filterPaymentsByPeriod = (payments: Payment[]): Payment[] => {
     if (periodFilter === 'all') return payments
 
@@ -280,36 +274,28 @@ export default function Home() {
     })
   }
 
-  // Get filtered payments for calculations
-  const getFilteredPayments = (transactions: Transaction[], type: 'DEBT' | 'RECEIVABLE'): Payment[] => {
-    const filtered = transactions.filter(t => t.type === type)
-    const allPayments = filtered.flatMap(t => t.payments)
+  const getFilteredPayments = (): Payment[] => {
+    const allPayments = transactions.flatMap(t => t.payments)
     return filterPaymentsByPeriod(allPayments)
   }
 
-  // Filter transactions based on search
   const filteredTransactions = transactions.filter(t =>
     t.personName.toLowerCase().includes(searchQuery.toLowerCase()) ||
     (t.phoneNumber && t.phoneNumber.includes(searchQuery)) ||
     (t.description && t.description.toLowerCase().includes(searchQuery.toLowerCase()))
   )
 
-  const debts = transactions.filter(t => t.type === 'DEBT')
-  const receivables = transactions.filter(t => t.type === 'RECEIVABLE')
-  const pendingDebts = debts.filter(t => t.status === 'PENDING')
-  const pendingReceivables = receivables.filter(t => t.status === 'PENDING')
+  const pendingReceivables = transactions.filter(t => t.status === 'PENDING')
+  const completedReceivables = transactions.filter(t => t.status === 'PAID')
 
-  // Get filtered payments based on period
-  const filteredReceivablePayments = getFilteredPayments(receivables, 'RECEIVABLE')
-  const filteredDebtPayments = getFilteredPayments(debts, 'DEBT')
-
-  // Calculate summaries based on filtered payments
-  const totalMoneyIn = filteredReceivablePayments.reduce((sum, p) => sum + p.amount, 0)
-  const totalMoneyOut = filteredDebtPayments.reduce((sum, p) => sum + p.amount, 0)
-  const totalInterestIn = filteredReceivablePayments
+  const filteredPayments = getFilteredPayments()
+  const totalMoneyIn = filteredPayments.reduce((sum, p) => sum + p.amount, 0)
+  const totalInterestIn = filteredPayments
     .filter(p => p.type === 'INTEREST')
     .reduce((sum, p) => sum + p.amount, 0)
-  const netBalance = totalMoneyIn - totalMoneyOut
+  const totalPrincipalIn = filteredPayments
+    .filter(p => p.type === 'PRINCIPAL')
+    .reduce((sum, p) => sum + p.amount, 0)
 
   const getPeriodLabel = () => {
     switch (periodFilter) {
@@ -395,7 +381,7 @@ export default function Home() {
                       <span className="font-semibold text-primary">{formatCurrency(totalPaid)}</span>
                     </div>
                     <div className="flex justify-between text-muted-foreground">
-                      <span>💰 Sisa hutang:</span>
+                      <span>💰 Sisa piutang:</span>
                       <span className={`font-semibold ${remainingAmount > 0 ? 'text-destructive' : 'text-green-600'}`}>
                         {formatCurrency(Math.max(0, remainingAmount))}
                       </span>
@@ -505,9 +491,9 @@ export default function Home() {
         <div className="container mx-auto px-4 py-4 md:py-6 space-y-4">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div>
-              <h1 className="text-2xl md:text-3xl font-bold">Catatan Hutang Piutang</h1>
+              <h1 className="text-2xl md:text-3xl font-bold">Catatan Piutang</h1>
               <p className="text-sm md:text-base text-muted-foreground mt-1">
-                Kelola hutang, piutang, dan pembayaran parsial
+                Kelola piutang dan pembayaran parsial
               </p>
             </div>
             <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
@@ -519,40 +505,13 @@ export default function Home() {
               </DialogTrigger>
               <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
-                  <DialogTitle>Tambah Transaksi Baru</DialogTitle>
+                  <DialogTitle>Tambah Piutang Baru</DialogTitle>
                   <DialogDescription>
-                    Catat hutang atau piutang baru
+                    Catat piutang baru
                   </DialogDescription>
                 </DialogHeader>
                 <form onSubmit={handleSubmit}>
                   <div className="grid gap-4 py-4">
-                    <div className="grid gap-2">
-                      <Label htmlFor="type">Jenis Transaksi</Label>
-                      <Select
-                        value={formData.type}
-                        onValueChange={(value: 'DEBT' | 'RECEIVABLE') =>
-                          setFormData({ ...formData, type: value })
-                        }
-                      >
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="DEBT">
-                            <div className="flex items-center gap-2">
-                              <ArrowDown className="h-4 w-4 text-destructive" />
-                              Hutang (Dipinjam)
-                            </div>
-                          </SelectItem>
-                          <SelectItem value="RECEIVABLE">
-                            <div className="flex items-center gap-2">
-                              <ArrowUp className="h-4 w-4 text-primary" />
-                              Piutang (Dipinjamkan)
-                            </div>
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
                     <div className="grid gap-2">
                       <Label htmlFor="personName">Nama Orang *</Label>
                       <Input
@@ -753,24 +712,24 @@ export default function Home() {
                 {formatCurrency(totalMoneyIn)}
               </p>
               <p className="text-xs text-muted-foreground mt-1">
-                Total diterima dari piutang
+                Total diterima
               </p>
             </CardContent>
           </Card>
 
-          <Card className="border-l-4 border-l-red-500">
+          <Card className="border-l-4 border-l-blue-500">
             <CardHeader className="pb-3">
               <CardDescription className="flex items-center gap-2">
-                <TrendingDown className="h-4 w-4" />
-                Uang Keluar
+                <Wallet className="h-4 w-4" />
+                Pokok Masuk
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <p className="text-2xl md:text-3xl font-bold text-red-600">
-                {formatCurrency(totalMoneyOut)}
+              <p className="text-2xl md:text-3xl font-bold text-blue-600">
+                {formatCurrency(totalPrincipalIn)}
               </p>
               <p className="text-xs text-muted-foreground mt-1">
-                Total dibayar untuk hutang
+                Pembayaran pokok
               </p>
             </CardContent>
           </Card>
@@ -787,46 +746,7 @@ export default function Home() {
                 {formatCurrency(totalInterestIn)}
               </p>
               <p className="text-xs text-muted-foreground mt-1">
-                Total bunga dari piutang
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="border-l-4 border-l-blue-500">
-            <CardHeader className="pb-3">
-              <CardDescription className="flex items-center gap-2">
-                <Wallet className="h-4 w-4" />
-                Saldo Bersih
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <p className={`text-2xl md:text-3xl font-bold ${netBalance >= 0 ? 'text-blue-600' : 'text-red-600'}`}>
-                {formatCurrency(netBalance)}
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">
-                {netBalance >= 0 ? 'Surplus' : 'Defisit'}
-              </p>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Transaction Status Summary */}
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-8">
-          <Card className="border-l-4 border-l-destructive">
-            <CardHeader className="pb-3">
-              <CardDescription className="flex items-center gap-2">
-                <ArrowDown className="h-4 w-4" />
-                Total Hutang
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <p className="text-2xl md:text-3xl font-bold text-destructive">
-                {formatCurrency(
-                  pendingDebts.reduce((sum, t) => sum + t.amount, 0)
-                )}
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">
-                {pendingDebts.length} transaksi belum lunas
+                Pendapatan bunga
               </p>
             </CardContent>
           </Card>
@@ -834,7 +754,7 @@ export default function Home() {
           <Card className="border-l-4 border-l-primary">
             <CardHeader className="pb-3">
               <CardDescription className="flex items-center gap-2">
-                <ArrowUp className="h-4 w-4" />
+                <Wallet className="h-4 w-4" />
                 Total Piutang
               </CardDescription>
             </CardHeader>
@@ -845,39 +765,7 @@ export default function Home() {
                 )}
               </p>
               <p className="text-xs text-muted-foreground mt-1">
-                {pendingReceivables.length} transaksi belum ditagih
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-3">
-              <CardDescription>Hutang Lunas</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <p className="text-2xl md:text-3xl font-bold text-muted-foreground">
-                {debts.filter(t => t.status === 'PAID').length}
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">
-                {formatCurrency(
-                  debts.filter(t => t.status === 'PAID').reduce((sum, t) => sum + t.amount, 0)
-                )}
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-3">
-              <CardDescription>Piutang Terkumpul</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <p className="text-2xl md:text-3xl font-bold text-muted-foreground">
-                {receivables.filter(t => t.status === 'PAID').length}
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">
-                {formatCurrency(
-                  receivables.filter(t => t.status === 'PAID').reduce((sum, t) => sum + t.amount, 0)
-                )}
+                {pendingReceivables.length} piutang belum lunas
               </p>
             </CardContent>
           </Card>
@@ -898,100 +786,44 @@ export default function Home() {
               </TabsTrigger>
             </TabsList>
 
-            <TabsContent value="pending" className="space-y-6">
-              <div>
-                <h2 className="text-xl font-semibold mb-4 flex items-center gap-2">
-                  <ArrowDown className="h-5 w-5 text-destructive" />
-                  Hutang (Belum Lunas)
-                </h2>
-                {filteredTransactions.filter(t => t.type === 'DEBT' && t.status === 'PENDING').length === 0 ? (
-                  <Card>
-                    <CardContent className="py-8 text-center">
-                      <p className="text-muted-foreground">
-                        {searchQuery ? 'Tidak ada hutang yang cocok dengan pencarian' : 'Belum ada hutang yang dicatat'}
-                      </p>
-                    </CardContent>
-                  </Card>
-                ) : (
-                  <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                    {filteredTransactions
-                      .filter(t => t.type === 'DEBT' && t.status === 'PENDING')
-                      .map((transaction) => (
-                        <TransactionCard key={transaction.id} transaction={transaction} />
-                      ))}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <h2 className="text-xl font-semibold mb-4 flex items-center gap-2">
-                  <ArrowUp className="h-5 w-5 text-primary" />
-                  Piutang (Belum Ditagih)
-                </h2>
-                {filteredTransactions.filter(t => t.type === 'RECEIVABLE' && t.status === 'PENDING').length === 0 ? (
-                  <Card>
-                    <CardContent className="py-8 text-center">
-                      <p className="text-muted-foreground">
-                        {searchQuery ? 'Tidak ada piutang yang cocok dengan pencarian' : 'Belum ada piutang yang dicatat'}
-                      </p>
-                    </CardContent>
-                  </Card>
-                ) : (
-                  <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                    {filteredTransactions
-                      .filter(t => t.type === 'RECEIVABLE' && t.status === 'PENDING')
-                      .map((transaction) => (
-                        <TransactionCard key={transaction.id} transaction={transaction} />
-                      ))}
-                  </div>
-                )}
-              </div>
+            <TabsContent value="pending">
+              <h2 className="text-xl font-semibold mb-4">Piutang Belum Lunas</h2>
+              {filteredTransactions.filter(t => t.status === 'PENDING').length === 0 ? (
+                <Card>
+                  <CardContent className="py-8 text-center">
+                    <p className="text-muted-foreground">
+                      {searchQuery ? 'Tidak ada piutang yang cocok dengan pencarian' : 'Belum ada piutang yang dicatat'}
+                    </p>
+                  </CardContent>
+                </Card>
+              ) : (
+                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                  {filteredTransactions
+                    .filter(t => t.status === 'PENDING')
+                    .map((transaction) => (
+                      <TransactionCard key={transaction.id} transaction={transaction} />
+                    ))}
+                </div>
+              )}
             </TabsContent>
 
-            <TabsContent value="completed" className="space-y-6">
-              <div>
-                <h2 className="text-xl font-semibold mb-4 flex items-center gap-2">
-                  <ArrowDown className="h-5 w-5 text-muted-foreground" />
-                  Hutang (Sudah Lunas)
-                </h2>
-                {filteredTransactions.filter(t => t.type === 'DEBT' && t.status === 'PAID').length === 0 ? (
-                  <Card>
-                    <CardContent className="py-8 text-center">
-                      <p className="text-muted-foreground">Belum ada hutang yang lunas</p>
-                    </CardContent>
-                  </Card>
-                ) : (
-                  <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                    {filteredTransactions
-                      .filter(t => t.type === 'DEBT' && t.status === 'PAID')
-                      .map((transaction) => (
-                        <TransactionCard key={transaction.id} transaction={transaction} />
-                      ))}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <h2 className="text-xl font-semibold mb-4 flex items-center gap-2">
-                  <ArrowUp className="h-5 w-5 text-muted-foreground" />
-                  Piutang (Sudah Terkumpul)
-                </h2>
-                {filteredTransactions.filter(t => t.type === 'RECEIVABLE' && t.status === 'PAID').length === 0 ? (
-                  <Card>
-                    <CardContent className="py-8 text-center">
-                      <p className="text-muted-foreground">Belum ada piutang yang terkumpul</p>
-                    </CardContent>
-                  </Card>
-                ) : (
-                  <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                    {filteredTransactions
-                      .filter(t => t.type === 'RECEIVABLE' && t.status === 'PAID')
-                      .map((transaction) => (
-                        <TransactionCard key={transaction.id} transaction={transaction} />
-                      ))}
-                  </div>
-                )}
-              </div>
+            <TabsContent value="completed">
+              <h2 className="text-xl font-semibold mb-4">Piutang Sudah Lunas</h2>
+              {filteredTransactions.filter(t => t.status === 'PAID').length === 0 ? (
+                <Card>
+                  <CardContent className="py-8 text-center">
+                    <p className="text-muted-foreground">Belum ada piutang yang lunas</p>
+                  </CardContent>
+                </Card>
+              ) : (
+                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                  {filteredTransactions
+                    .filter(t => t.status === 'PAID')
+                    .map((transaction) => (
+                      <TransactionCard key={transaction.id} transaction={transaction} />
+                    ))}
+                </div>
+              )}
             </TabsContent>
           </Tabs>
         )}
@@ -1029,7 +861,7 @@ export default function Home() {
                     <SelectItem value="PRINCIPAL">
                       <div>
                         <div className="font-semibold">Pokok</div>
-                        <div className="text-xs text-muted-foreground">Pembayaran pokok hutang</div>
+                        <div className="text-xs text-muted-foreground">Pembayaran pokok piutang</div>
                       </div>
                     </SelectItem>
                   </SelectContent>
@@ -1086,7 +918,7 @@ export default function Home() {
 
       <footer className="border-t bg-background/95 backdrop-blur mt-auto">
         <div className="container mx-auto px-4 py-4 text-center text-sm text-muted-foreground">
-          <p>Aplikasi Pencatatan Hutang Piutang © 2025</p>
+          <p>Aplikasi Catatan Piutang © 2025</p>
           <p className="text-xs mt-1">Data tersimpan di browser Anda | Versi {APP_VERSION}</p>
         </div>
       </footer>
