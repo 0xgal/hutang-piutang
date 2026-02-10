@@ -27,6 +27,8 @@ interface Transaction {
   updatedAt: string
 }
 
+const STORAGE_KEY = 'hutang-piutang-transactions'
+
 export default function Home() {
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [loading, setLoading] = useState(true)
@@ -44,21 +46,37 @@ export default function Home() {
     dueDate: ''
   })
 
+  // Load data from localStorage saat mount
   useEffect(() => {
-    fetchTransactions()
+    loadTransactions()
   }, [])
 
-  const fetchTransactions = async () => {
+  // Save data ke localStorage setiap kali transactions berubah
+  useEffect(() => {
+    if (!loading) {
+      saveTransactions()
+    }
+  }, [transactions])
+
+  const loadTransactions = () => {
     try {
-      const response = await fetch('/api/transactions')
-      if (response.ok) {
-        const data = await response.json()
+      const saved = localStorage.getItem(STORAGE_KEY)
+      if (saved) {
+        const data = JSON.parse(saved)
         setTransactions(data)
       }
     } catch (error) {
-      console.error('Error fetching transactions:', error)
+      console.error('Error loading transactions:', error)
     } finally {
       setLoading(false)
+    }
+  }
+
+  const saveTransactions = () => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(transactions))
+    } catch (error) {
+      console.error('Error saving transactions:', error)
     }
   }
 
@@ -80,66 +98,58 @@ export default function Home() {
     setFormData({ ...formData, ktpImageUrl: '' })
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    try {
-      const response = await fetch('/api/transactions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...formData,
-          amount: parseFloat(formData.amount)
-        })
-      })
 
-      if (response.ok) {
-        await fetchTransactions()
-        setIsDialogOpen(false)
-        setKtpPreview(null)
-        setFormData({
-          type: 'DEBT',
-          personName: '',
-          phoneNumber: '',
-          ktpImageUrl: '',
-          amount: '',
-          description: '',
-          dueDate: ''
-        })
-      }
-    } catch (error) {
-      console.error('Error creating transaction:', error)
+    // Validasi
+    if (!formData.type || !formData.personName || !formData.amount) {
+      alert('Mohon isi semua field yang wajib ditandai dengan *')
+      return
     }
+
+    const newTransaction: Transaction = {
+      id: Date.now().toString(),
+      type: formData.type,
+      personName: formData.personName,
+      phoneNumber: formData.phoneNumber || undefined,
+      ktpImageUrl: formData.ktpImageUrl || undefined,
+      amount: parseFloat(formData.amount),
+      description: formData.description || undefined,
+      dueDate: formData.dueDate || undefined,
+      status: 'PENDING',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    }
+
+    setTransactions([newTransaction, ...transactions])
+
+    // Reset form
+    setIsDialogOpen(false)
+    setKtpPreview(null)
+    setFormData({
+      type: 'DEBT',
+      personName: '',
+      phoneNumber: '',
+      ktpImageUrl: '',
+      amount: '',
+      description: '',
+      dueDate: ''
+    })
   }
 
-  const handleToggleStatus = async (id: string) => {
-    try {
-      const response = await fetch(`/api/transactions/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          status: 'PAID'
-        })
-      })
-
-      if (response.ok) {
-        await fetchTransactions()
-      }
-    } catch (error) {
-      console.error('Error updating transaction:', error)
-    }
+  const handleToggleStatus = (id: string) => {
+    setTransactions(
+      transactions.map(t =>
+        t.id === id
+          ? { ...t, status: 'PAID' as 'PENDING' | 'PAID', updatedAt: new Date().toISOString() }
+          : t
+      )
+    )
   }
 
-  const handleDelete = async (id: string) => {
-    try {
-      const response = await fetch(`/api/transactions/${id}`, {
-        method: 'DELETE'
-      })
-
-      if (response.ok) {
-        await fetchTransactions()
-      }
-    } catch (error) {
-      console.error('Error deleting transaction:', error)
+  const handleDelete = (id: string) => {
+    if (confirm('Yakin ingin menghapus transaksi ini?')) {
+      setTransactions(transactions.filter(t => t.id !== id))
     }
   }
 
@@ -618,6 +628,7 @@ export default function Home() {
       <footer className="border-t bg-background/95 backdrop-blur mt-auto">
         <div className="container mx-auto px-4 py-4 text-center text-sm text-muted-foreground">
           <p>Aplikasi Pencatatan Hutang Piutang © 2025</p>
+          <p className="text-xs mt-1">Data tersimpan di browser Anda</p>
         </div>
       </footer>
     </div>
