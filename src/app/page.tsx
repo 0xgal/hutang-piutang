@@ -9,7 +9,8 @@ import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { Plus, Check, Trash2, Calendar, FileText, Phone, Image as ImageIcon, X, ZoomIn, DollarSign, History, Search, TrendingUp, Wallet, CheckCircle } from 'lucide-react'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Plus, Check, Trash2, Calendar, FileText, Phone, Image as ImageIcon, X, ZoomIn, DollarSign, History, Search, TrendingUp, Wallet, CheckCircle, RefreshCw } from 'lucide-react'
 
 interface Payment {
   id: string
@@ -42,10 +43,12 @@ export default function Home() {
   const [loading, setLoading] = useState(true)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [isPaymentDialogOpen, setIsPaymentDialogOpen] = useState(false)
+  const [isBorrowAgainDialogOpen, setIsBorrowAgainDialogOpen] = useState(false)
   const [ktpPreview, setKtpPreview] = useState<string | null>(null)
   const [selectedKtpImage, setSelectedKtpImage] = useState<string | null>(null)
   const [isKtpModalOpen, setIsKtpModalOpen] = useState(false)
   const [selectedTransactionId, setSelectedTransactionId] = useState<string | null>(null)
+  const [borrowAgainTransaction, setBorrowAgainTransaction] = useState<Transaction | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [periodFilter, setPeriodFilter] = useState<'all' | 'today' | 'month' | 'year' | 'custom'>('all')
   const [customDateFrom, setCustomDateFrom] = useState('')
@@ -63,6 +66,11 @@ export default function Home() {
     amount: '',
     type: 'INTEREST' as 'PRINCIPAL' | 'INTEREST',
     description: ''
+  })
+  const [borrowAgainFormData, setBorrowAgainFormData] = useState({
+    amount: '',
+    description: '',
+    dueDate: ''
   })
 
   console.log('🚀 App loaded - Version:', APP_VERSION)
@@ -242,6 +250,46 @@ export default function Home() {
     if (confirm('Yakin ingin menghapus transaksi ini?')) {
       setTransactions(transactions.filter(t => t.id !== id))
     }
+  }
+
+  const handleBorrowAgain = (transaction: Transaction) => {
+    setBorrowAgainTransaction(transaction)
+    setBorrowAgainFormData({
+      amount: '',
+      description: '',
+      dueDate: ''
+    })
+    setIsBorrowAgainDialogOpen(true)
+  }
+
+  const handleBorrowAgainSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+
+    if (!borrowAgainTransaction || !borrowAgainFormData.amount) {
+      alert('❌ Mohon isi jumlah pinjaman')
+      return
+    }
+
+    const newTransaction: Transaction = {
+      id: Date.now().toString(),
+      personName: borrowAgainTransaction.personName,
+      phoneNumber: borrowAgainTransaction.phoneNumber,
+      ktpImageUrl: borrowAgainTransaction.ktpImageUrl,
+      amount: parseFloat(borrowAgainFormData.amount),
+      description: borrowAgainFormData.description || undefined,
+      dueDate: borrowAgainFormData.dueDate || undefined,
+      status: 'PENDING',
+      debtAgainAllowed: borrowAgainTransaction.debtAgainAllowed,
+      payments: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    }
+
+    setTransactions([newTransaction, ...transactions])
+    setIsBorrowAgainDialogOpen(false)
+    setBorrowAgainTransaction(null)
+    setBorrowAgainFormData({ amount: '', description: '', dueDate: '' })
+    alert('✅ Pinjaman baru berhasil ditambahkan!')
   }
 
   const filterPaymentsByPeriod = (payments: Payment[]): Payment[] => {
@@ -479,6 +527,17 @@ export default function Home() {
                 >
                   <Check className="h-4 w-4 mr-1" />
                   Lunas
+                </Button>
+              )}
+              {transaction.status === 'PAID' && transaction.debtAgainAllowed && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => handleBorrowAgain(transaction)}
+                  className="flex-1"
+                >
+                  <RefreshCw className="h-4 w-4 mr-1" />
+                  Hutang Lagi
                 </Button>
               )}
               <Button
@@ -925,6 +984,61 @@ export default function Home() {
             </div>
             <DialogFooter>
               <Button type="submit">Simpan Pembayaran</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Hutang Lagi */}
+      <Dialog open={isBorrowAgainDialogOpen} onOpenChange={setIsBorrowAgainDialogOpen}>
+        <DialogContent className="sm:max-w-[400px]">
+          <DialogHeader>
+            <DialogTitle>Hutang Lagi</DialogTitle>
+            <DialogDescription>
+              {borrowAgainTransaction && `Tambah pinjaman baru untuk ${borrowAgainTransaction.personName}`}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleBorrowAgainSubmit}>
+            <div className="grid gap-4 py-4">
+              <div className="grid gap-2">
+                <Label htmlFor="borrowAgainAmount">Jumlah Pinjaman (Rp) *</Label>
+                <Input
+                  id="borrowAgainAmount"
+                  type="number"
+                  step="1000"
+                  value={borrowAgainFormData.amount}
+                  onChange={(e) =>
+                    setBorrowAgainFormData({ ...borrowAgainFormData, amount: e.target.value })
+                  }
+                  placeholder="Contoh: 500000"
+                  required
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="borrowAgainDescription">Keterangan (Opsional)</Label>
+                <Input
+                  id="borrowAgainDescription"
+                  value={borrowAgainFormData.description}
+                  onChange={(e) =>
+                    setBorrowAgainFormData({ ...borrowAgainFormData, description: e.target.value })
+                  }
+                  placeholder="Contoh: Modal usaha ke-2"
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="borrowAgainDueDate">Jatuh Tempo (Opsional)</Label>
+                <Input
+                  id="borrowAgainDueDate"
+                  type="date"
+                  value={borrowAgainFormData.dueDate}
+                  onChange={(e) =>
+                    setBorrowAgainFormData({ ...borrowAgainFormData, dueDate: e.target.value })
+                  }
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="submit">Simpan Pinjaman Baru</Button>
             </DialogFooter>
           </form>
         </DialogContent>
