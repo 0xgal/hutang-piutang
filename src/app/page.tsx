@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { Plus, Check, Trash2, Calendar, FileText, Phone, Image as ImageIcon, X, ZoomIn, DollarSign, History, Search, TrendingUp, Wallet } from 'lucide-react'
+import { Plus, Check, Trash2, Calendar, FileText, Phone, Image as ImageIcon, X, ZoomIn, DollarSign, History, Search, TrendingUp, Wallet, CheckCircle } from 'lucide-react'
 
 interface Payment {
   id: string
@@ -28,13 +28,14 @@ interface Transaction {
   description?: string
   dueDate?: string
   status: 'PENDING' | 'PAID'
+  debtAgainAllowed: boolean // Boleh hutang lagi?
   payments: Payment[]
   createdAt: string
   updatedAt: string
 }
 
 const STORAGE_KEY = 'hutang-piutang-transactions'
-const APP_VERSION = '6.0.0' // Versi piutang saja
+const APP_VERSION = '7.0.0' // Versi dengan fitur "Boleh Hutang Lagi"
 
 export default function Home() {
   const [transactions, setTransactions] = useState<Transaction[]>([])
@@ -55,7 +56,8 @@ export default function Home() {
     ktpImageUrl: '',
     amount: '',
     description: '',
-    dueDate: ''
+    dueDate: '',
+    debtAgainAllowed: false
   })
   const [paymentFormData, setPaymentFormData] = useState({
     amount: '',
@@ -64,7 +66,7 @@ export default function Home() {
   })
 
   console.log('🚀 App loaded - Version:', APP_VERSION)
-  console.log('💰 Piutang-only mode')
+  console.log('💰 Piutang-only mode with Debt Again feature')
 
   useEffect(() => {
     loadTransactions()
@@ -84,7 +86,8 @@ export default function Home() {
         const data = JSON.parse(saved)
         const migratedData = data.map((t: any) => ({
           ...t,
-          payments: t.payments || []
+          payments: t.payments || [],
+          debtAgainAllowed: t.debtAgainAllowed ?? false
         }))
         console.log('📊 Loaded transactions:', migratedData.length, 'items')
         setTransactions(migratedData)
@@ -140,6 +143,7 @@ export default function Home() {
       description: formData.description || undefined,
       dueDate: formData.dueDate || undefined,
       status: 'PENDING',
+      debtAgainAllowed: formData.debtAgainAllowed,
       payments: [],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
@@ -155,7 +159,8 @@ export default function Home() {
       ktpImageUrl: '',
       amount: '',
       description: '',
-      dueDate: ''
+      dueDate: '',
+      debtAgainAllowed: false
     })
 
     alert('✅ Transaksi berhasil disimpan!')
@@ -366,6 +371,12 @@ export default function Home() {
             <div>
               <div className="flex items-center gap-2 mb-2 flex-wrap">
                 <h3 className="font-semibold truncate">{transaction.personName}</h3>
+                {transaction.debtAgainAllowed && (
+                  <Badge variant="secondary" className="flex items-center gap-1">
+                    <CheckCircle className="h-3 w-3" />
+                    <span>Boleh hutang lagi</span>
+                  </Badge>
+                )}
                 <Badge variant={isFullyPaid ? 'default' : 'secondary'}>
                   {isFullyPaid ? 'Lunas' : 'Belum Lunas'}
                 </Badge>
@@ -560,6 +571,25 @@ export default function Home() {
                           setFormData({ ...formData, dueDate: e.target.value })
                         }
                       />
+                    </div>
+                    <div className="flex items-center gap-2 pt-2">
+                      <input
+                        type="checkbox"
+                        id="debtAgainAllowed"
+                        checked={formData.debtAgainAllowed}
+                        onChange={(e) =>
+                          setFormData({ ...formData, debtAgainAllowed: e.target.checked })
+                        }
+                        className="h-4 w-4"
+                      />
+                      <label
+                        htmlFor="debtAgainAllowed"
+                        className="flex items-center gap-2 text-sm cursor-pointer"
+                      >
+                        <CheckCircle className="h-4 w-4" />
+                        <span>Boleh hutang lagi?</span>
+                      </label>
+                      <span className="text-xs text-muted-foreground">Centang jika orang ini boleh pinjam lagi setelah lunas</span>
                     </div>
                     <div className="grid gap-2">
                       <Label htmlFor="ktpImage">Foto KTP (Opsional)</Label>
@@ -919,7 +949,7 @@ export default function Home() {
       <footer className="border-t bg-background/95 backdrop-blur mt-auto">
         <div className="container mx-auto px-4 py-4 text-center text-sm text-muted-foreground">
           <p>Aplikasi Catatan Piutang © 2025</p>
-          <p className="text-xs mt-1">Data tersimpan di browser Anda | Versi {APP_VERSION}</p>
+          <p className="text-xs mt-1">Data tersimpan di browser Anda | Versi {APP_VERSION} - Fitur: Boleh Hutang Lagi</p>
         </div>
       </footer>
     </div>
