@@ -9,7 +9,8 @@ import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { Plus, Check, Trash2, Calendar, FileText, Phone, Image as ImageIcon, X, ZoomIn, DollarSign, History, Search, TrendingUp, Wallet } from 'lucide-react'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Plus, Check, Trash2, Calendar, FileText, Phone, Image as ImageIcon, X, ZoomIn, DollarSign, History, Search, TrendingUp, Wallet, CheckCircle, RefreshCw } from 'lucide-react'
 
 interface Payment {
   id: string
@@ -28,23 +29,26 @@ interface Transaction {
   description?: string
   dueDate?: string
   status: 'PENDING' | 'PAID'
+  debtAgainAllowed: boolean // Boleh hutang lagi?
   payments: Payment[]
   createdAt: string
   updatedAt: string
 }
 
 const STORAGE_KEY = 'hutang-piutang-transactions'
-const APP_VERSION = '6.0.0' // Versi piutang saja
+const APP_VERSION = '7.0.0' // Versi dengan fitur "Boleh Hutang Lagi"
 
 export default function Home() {
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [loading, setLoading] = useState(true)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [isPaymentDialogOpen, setIsPaymentDialogOpen] = useState(false)
+  const [isBorrowAgainDialogOpen, setIsBorrowAgainDialogOpen] = useState(false)
   const [ktpPreview, setKtpPreview] = useState<string | null>(null)
   const [selectedKtpImage, setSelectedKtpImage] = useState<string | null>(null)
   const [isKtpModalOpen, setIsKtpModalOpen] = useState(false)
   const [selectedTransactionId, setSelectedTransactionId] = useState<string | null>(null)
+  const [borrowAgainTransaction, setBorrowAgainTransaction] = useState<Transaction | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [periodFilter, setPeriodFilter] = useState<'all' | 'today' | 'month' | 'year' | 'custom'>('all')
   const [customDateFrom, setCustomDateFrom] = useState('')
@@ -55,16 +59,22 @@ export default function Home() {
     ktpImageUrl: '',
     amount: '',
     description: '',
-    dueDate: ''
+    dueDate: '',
+    debtAgainAllowed: false
   })
   const [paymentFormData, setPaymentFormData] = useState({
     amount: '',
     type: 'INTEREST' as 'PRINCIPAL' | 'INTEREST',
     description: ''
   })
+  const [borrowAgainFormData, setBorrowAgainFormData] = useState({
+    amount: '',
+    description: '',
+    dueDate: ''
+  })
 
   console.log('🚀 App loaded - Version:', APP_VERSION)
-  console.log('💰 Piutang-only mode')
+  console.log('💰 Piutang-only mode with Debt Again feature')
 
   useEffect(() => {
     loadTransactions()
@@ -84,7 +94,8 @@ export default function Home() {
         const data = JSON.parse(saved)
         const migratedData = data.map((t: any) => ({
           ...t,
-          payments: t.payments || []
+          payments: t.payments || [],
+          debtAgainAllowed: t.debtAgainAllowed ?? false
         }))
         console.log('📊 Loaded transactions:', migratedData.length, 'items')
         setTransactions(migratedData)
@@ -140,6 +151,7 @@ export default function Home() {
       description: formData.description || undefined,
       dueDate: formData.dueDate || undefined,
       status: 'PENDING',
+      debtAgainAllowed: formData.debtAgainAllowed,
       payments: [],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
@@ -155,7 +167,8 @@ export default function Home() {
       ktpImageUrl: '',
       amount: '',
       description: '',
-      dueDate: ''
+      dueDate: '',
+      debtAgainAllowed: false
     })
 
     alert('✅ Transaksi berhasil disimpan!')
@@ -237,6 +250,46 @@ export default function Home() {
     if (confirm('Yakin ingin menghapus transaksi ini?')) {
       setTransactions(transactions.filter(t => t.id !== id))
     }
+  }
+
+  const handleBorrowAgain = (transaction: Transaction) => {
+    setBorrowAgainTransaction(transaction)
+    setBorrowAgainFormData({
+      amount: '',
+      description: '',
+      dueDate: ''
+    })
+    setIsBorrowAgainDialogOpen(true)
+  }
+
+  const handleBorrowAgainSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+
+    if (!borrowAgainTransaction || !borrowAgainFormData.amount) {
+      alert('❌ Mohon isi jumlah pinjaman')
+      return
+    }
+
+    const newTransaction: Transaction = {
+      id: Date.now().toString(),
+      personName: borrowAgainTransaction.personName,
+      phoneNumber: borrowAgainTransaction.phoneNumber,
+      ktpImageUrl: borrowAgainTransaction.ktpImageUrl,
+      amount: parseFloat(borrowAgainFormData.amount),
+      description: borrowAgainFormData.description || undefined,
+      dueDate: borrowAgainFormData.dueDate || undefined,
+      status: 'PENDING',
+      debtAgainAllowed: borrowAgainTransaction.debtAgainAllowed,
+      payments: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    }
+
+    setTransactions([newTransaction, ...transactions])
+    setIsBorrowAgainDialogOpen(false)
+    setBorrowAgainTransaction(null)
+    setBorrowAgainFormData({ amount: '', description: '', dueDate: '' })
+    alert('✅ Pinjaman baru berhasil ditambahkan!')
   }
 
   const filterPaymentsByPeriod = (payments: Payment[]): Payment[] => {
@@ -366,6 +419,12 @@ export default function Home() {
             <div>
               <div className="flex items-center gap-2 mb-2 flex-wrap">
                 <h3 className="font-semibold truncate">{transaction.personName}</h3>
+                {transaction.debtAgainAllowed && (
+                  <Badge variant="secondary" className="flex items-center gap-1">
+                    <CheckCircle className="h-3 w-3" />
+                    <span>Boleh hutang lagi</span>
+                  </Badge>
+                )}
                 <Badge variant={isFullyPaid ? 'default' : 'secondary'}>
                   {isFullyPaid ? 'Lunas' : 'Belum Lunas'}
                 </Badge>
@@ -470,6 +529,17 @@ export default function Home() {
                   Lunas
                 </Button>
               )}
+              {transaction.status === 'PAID' && transaction.debtAgainAllowed && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => handleBorrowAgain(transaction)}
+                  className="flex-1"
+                >
+                  <RefreshCw className="h-4 w-4 mr-1" />
+                  Hutang Lagi
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="ghost"
@@ -560,6 +630,20 @@ export default function Home() {
                           setFormData({ ...formData, dueDate: e.target.value })
                         }
                       />
+                    </div>
+                    <div className="flex items-center gap-2 pt-2">
+                      <input
+                        type="checkbox"
+                        id="debtAgainAllowed"
+                        checked={formData.debtAgainAllowed}
+                        onChange={(e) =>
+                          setFormData({ ...formData, debtAgainAllowed: e.target.checked })
+                        }
+                        className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
+                      />
+                      <Label htmlFor="debtAgainAllowed" className="cursor-pointer">
+                        Izinkan orang ini hutang lagi setelah lunas
+                      </Label>
                     </div>
                     <div className="grid gap-2">
                       <Label htmlFor="ktpImage">Foto KTP (Opsional)</Label>
@@ -895,6 +979,61 @@ export default function Home() {
             </div>
             <DialogFooter>
               <Button type="submit">Simpan Pembayaran</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Hutang Lagi */}
+      <Dialog open={isBorrowAgainDialogOpen} onOpenChange={setIsBorrowAgainDialogOpen}>
+        <DialogContent className="sm:max-w-[400px]">
+          <DialogHeader>
+            <DialogTitle>Hutang Lagi</DialogTitle>
+            <DialogDescription>
+              {borrowAgainTransaction && `Tambah pinjaman baru untuk ${borrowAgainTransaction.personName}`}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleBorrowAgainSubmit}>
+            <div className="grid gap-4 py-4">
+              <div className="grid gap-2">
+                <Label htmlFor="borrowAgainAmount">Jumlah Pinjaman (Rp) *</Label>
+                <Input
+                  id="borrowAgainAmount"
+                  type="number"
+                  step="1000"
+                  value={borrowAgainFormData.amount}
+                  onChange={(e) =>
+                    setBorrowAgainFormData({ ...borrowAgainFormData, amount: e.target.value })
+                  }
+                  placeholder="Contoh: 500000"
+                  required
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="borrowAgainDescription">Keterangan (Opsional)</Label>
+                <Input
+                  id="borrowAgainDescription"
+                  value={borrowAgainFormData.description}
+                  onChange={(e) =>
+                    setBorrowAgainFormData({ ...borrowAgainFormData, description: e.target.value })
+                  }
+                  placeholder="Contoh: Modal usaha ke-2"
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="borrowAgainDueDate">Jatuh Tempo (Opsional)</Label>
+                <Input
+                  id="borrowAgainDueDate"
+                  type="date"
+                  value={borrowAgainFormData.dueDate}
+                  onChange={(e) =>
+                    setBorrowAgainFormData({ ...borrowAgainFormData, dueDate: e.target.value })
+                  }
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="submit">Simpan Pinjaman Baru</Button>
             </DialogFooter>
           </form>
         </DialogContent>
